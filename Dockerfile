@@ -29,6 +29,7 @@ RUN if [ "$INSTALL_AWS" = "true" ]; then \
 
 COPY README.md ./
 COPY configs ./configs
+COPY .streamlit ./.streamlit
 COPY examples ./examples
 COPY src ./src
 
@@ -91,6 +92,11 @@ COPY --from=builder \
     --chown=appuser:appuser \
     /app/src \
     /app/src
+
+COPY --from=builder \
+    --chown=appuser:appuser \
+    /app/.streamlit \
+    /app/.streamlit
 
 USER appuser
 
