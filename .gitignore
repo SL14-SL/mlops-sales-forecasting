@@ -83,3 +83,6 @@ terraform.tfvars
 /infrastructure/terraform-aws/crash.log
 /AWS-MLFLOW-EINSPIELEN.md
 /AWS-PARITAET-EINSPIELEN.md
+
+# Private operational documentation
+/docs/private/

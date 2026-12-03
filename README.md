@@ -1,570 +1,385 @@
-# Production-Oriented MLOps for Sales Forecasting
+# Production-Oriented MLOps Blueprint for Time Series Forecasting
 
-An end-to-end sales forecasting system demonstrating how models can be
-trained, evaluated, promoted, served, monitored and retrained through a
-controlled operational lifecycle.
+An end-to-end forecasting system demonstrating how machine learning
+models can be trained, evaluated, deployed, monitored and adapted
+through a controlled operational lifecycle.
 
-The Rossmann Store Sales dataset provides the forecasting use case. The main
-focus is the engineering required to move from a model artifact to a
-reproducible and observable serving system.
+The reusable MLOps architecture separates forecasting logic from
+training orchestration, model governance, serving infrastructure
+and operational monitoring.
 
-![Python](https://img.shields.io/badge/Python-3.12-blue)
-![FastAPI](https://img.shields.io/badge/FastAPI-Inference_API-009688)
-![MLflow](https://img.shields.io/badge/MLflow-Tracking_%26_Registry-0194E2)
-![Prefect](https://img.shields.io/badge/Prefect-Orchestration-654FF0)
-![Terraform](https://img.shields.io/badge/Terraform-Infrastructure_as_Code-7B42BC)
-![GCP](https://img.shields.io/badge/GCP-Cloud_Run_%26_GCS-4285F4)
-![CI/CD](https://img.shields.io/badge/CI%2FCD-GitHub_Actions-2088FF)
-![License](https://img.shields.io/badge/License-MIT-green)
+Retail sales forecasting with the Rossmann Store Sales dataset
+serves as the reference implementation.
 
-## Project Case Study
+[![CI](https://github.com/SL14-SL/mlops-sales-forecasting/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SL14-SL/mlops-sales-forecasting/actions/workflows/ci.yml)
+[![Security](https://github.com/SL14-SL/mlops-sales-forecasting/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/SL14-SL/mlops-sales-forecasting/actions/workflows/security.yml)
+[![Terraform](https://github.com/SL14-SL/mlops-sales-forecasting/actions/workflows/terraform.yml/badge.svg?branch=main)](https://github.com/SL14-SL/mlops-sales-forecasting/actions/workflows/terraform.yml)
+[![Python](https://img.shields.io/badge/Python-3.12-blue)](https://www.python.org/)
+[![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED)](https://docs.docker.com/compose/)
 
-Retail sales forecasting is not only a regression problem. Reliable serving
-also requires synchronized store metadata, historical forecasting state,
-calendar coverage, delayed-label evaluation and safe model replacement.
+## Business Value
 
-This project implements that complete lifecycle:
+Forecasting models can become less reliable as customer behavior,
+promotional effectiveness and operating conditions change.
 
-- validate and version Rossmann data;
-- build leakage-safe temporal and store-level features;
-- train and evaluate an XGBoost candidate;
-- track runs and register model versions with MLflow;
-- compare challengers against the active champion;
-- publish immutable releases containing model and inference state;
-- serve authenticated forecasts through FastAPI;
-- monitor reliability, drift and delayed-label performance;
-- evaluate policy-controlled retraining through Prefect;
-- reproduce lifecycle behavior through an isolated simulation;
-- deploy the API using Terraform and keyless GitHub Actions authentication.
+A reliable forecasting system therefore needs more than an
+accurate initial model.
 
-[Download the one-page sales forecasting case study (PDF)](docs/sales-forecasting-case-study-en.pdf)
+This blueprint addresses three practical business requirements:
 
-## Key Result
+| Business requirement | System capability |
+|---|---|
+| Reliable planning | Forecasting with validated inputs and consistent model state |
+| Adaptation to changing conditions | Performance monitoring and evidence-driven retraining |
+| Controlled operational risk | Independent candidate evaluation, versioned releases and rollback |
 
-The checked-in lifecycle simulation introduces a gradual reduction in
-promotional effectiveness and compares two matched scenarios:
+Potential applications include demand forecasting, inventory planning,
+staffing, capacity planning and promotional analysis.
 
-- a static champion without retraining;
-- a managed lifecycle with policy-triggered candidate training and gated
-  promotion.
+The reference implementation demonstrates the engineering lifecycle.
+Customer-specific forecasting objectives, features and decision
+requirements remain configurable or require domain-specific adaptation.
 
-This is controlled concept drift rather than feature drift: beginning on
-simulation day 20, promotional ground truth is reduced linearly over 14 days
-until it reaches 75% of its original value, while non-promotional sales remain
-unchanged. Predictions are generated before the corresponding delayed ground
-truth is modified and persisted, preventing target leakage.
+## Application Preview
 
-| Result | Static champion | Managed lifecycle |
-|---|---:|---:|
-| Final-window RMSE | `930.79` | `850.07` |
-| Relative final-window RMSE improvement | — | `8.67%` |
-| Final-window promo RMSE | `965.08` | `873.67` |
-| Final-window non-promo RMSE | `741.92` | `724.53` |
-| Candidate retraining events | `0` | `3` |
-| Champion promotions | `0` | `1` |
+### Forecasting Lifecycle
 
-The important result is not simply that retraining occurred. Three candidate
-runs were triggered on simulation days 30, 38 and 68.
-The first two candidates were not promoted. The third candidate passed
-the configured promotion checks and became champion on day 68.
-
-Both variants were evaluated on the same 6,710 open-store observations
-from July 25–31, 2015. In this final seven-day window, the managed
-lifecycle reduced overall RMSE by 8.67%, promotional-store RMSE by 9.47%
-and non-promotional-store RMSE by 2.34%. These results describe this
-controlled scenario and evaluation window.
-
-Versioned reference results are available in
-[`examples/lifecycle_simulation/`](examples/lifecycle_simulation/).
+The dashboard compares a static forecasting model with a managed
+model lifecycle under changing data conditions.
 
 <p align="center">
   <img
     src="docs/images/lifecycle-simulation.png"
-    alt="Rossmann lifecycle simulation comparing a static model with the promotion-aware retraining lifecycle"
+    alt="Forecasting lifecycle comparison with controlled concept drift, retraining and model promotion"
     width="900"
   >
 </p>
 
+The managed lifecycle authorizes candidate training when configured
+conditions are satisfied and replaces the champion only after
+successful evaluation.
+
+### Operational Monitoring
+
 <p align="center">
-  <em>
-    The managed lifecycle promotes a new champion on simulation day 68.
-    In the final seven-day evaluation window, its RMSE is 8.67% lower
-    than the static baseline, with improvements in both promotional
-    and non-promotional store segments.
-  </em>
+  <img
+    src="docs/images/grafana-slo-overview.png"
+    alt="Grafana dashboard showing service availability, error budget and request latency"
+    width="900"
+  >
 </p>
 
-## What This Project Demonstrates
+Operational dashboards provide visibility into API reliability,
+prediction behavior and serving readiness.
 
-| Capability | Implementation |
-|---|---|
-| Forecasting model | XGBoost regression with `log1p` target transformation |
-| Time-aware validation | Chronological training and validation splits |
-| Feature engineering | Temporal, lag, rolling, promotion, competition and holiday features |
-| Experiment tracking | MLflow parameters, metrics, signatures and artifacts |
-| Model lifecycle | Registered challenger and champion aliases |
-| Promotion safety | Overall, segment and bias quality gates |
-| Serving state | Immutable manifests with checksummed forecasting artifacts |
-| Online inference | FastAPI with API-key authentication |
-| Release activation | Validated active pointer and atomic in-process reload |
-| Recovery | Independent serving-release and Cloud Run rollback |
-| Orchestration | Prefect training and scheduled retraining deployments |
-| Operational monitoring | Prometheus, Grafana and Alertmanager |
-| ML monitoring | Delayed-label RMSE, MAE, bias and feature drift |
-| Operations view | Streamlit monitoring and simulation dashboards |
-| Cloud deployment | Terraform, Cloud Run, GCS and Artifact Registry |
-| CI and security | GitHub Actions, Ruff, pytest, pip-audit and Trivy |
+Model-quality monitoring separately evaluates forecasting performance
+after delayed ground truth becomes available.
+
+### Project Case Studies
+
+- [English Case Study (PDF)](docs/sales-forecasting-case-study-en.pdf)
+- [Deutsche Case Study (PDF)](docs/sales-forecasting-case-study-de.pdf)
+
+## Features
+
+### Forecasting and Data Processing
+
+- Validated and versioned source data.
+- Chronological training and validation splits.
+- Temporal, lag, rolling and store-level feature engineering.
+- XGBoost forecasting with target transformation.
+- Overall and segment-level forecast evaluation.
+
+### Model Lifecycle and Governance
+
+- MLflow experiment tracking and model registration.
+- Champion/challenger model comparison.
+- Independent performance, segment and bias guardrails.
+- Immutable serving releases with artifact checksums.
+- Controlled activation, reload and rollback.
+
+### Monitoring and Adaptation
+
+- API and model-serving metrics.
+- Delayed-ground-truth performance monitoring.
+- Statistical feature-drift detection.
+- Policy-controlled retraining with cooldown and duplicate protection.
+- Controlled lifecycle simulation with isolated workspaces.
+- Optional lifecycle webhook notifications.
+
+### Serving and Infrastructure
+
+- Authenticated FastAPI batch predictions.
+- Separate liveness and serving-readiness endpoints.
+- Docker Compose reference environment.
+- Terraform infrastructure for Google Cloud and AWS.
+- Keyless GitHub Actions cloud authentication.
+- Portable cloud serving releases.
+- AWS-hosted training, managed MLflow and lifecycle execution.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    A[Raw Rossmann data] --> B[Validation and feature engineering]
-    B --> C[Chronological split]
-    C --> D[XGBoost candidate]
-    D --> E[MLflow tracking and registry]
+    A[Raw data] --> B[Validation and feature engineering]
+    B --> C[Chronological dataset split]
+    C --> D[Forecasting candidate]
+    D --> E[MLflow tracking and evaluation]
     E --> F{Promotion policy}
-    F -->|accepted| G[Immutable serving release]
-    F -->|rejected| H[Retain champion]
+
+    F -->|approved| G[Immutable serving release]
+    F -->|not approved| H[Retain champion]
+
     G --> I[Active release pointer]
     I --> J[FastAPI prediction service]
     J --> K[Inference history]
-    L[Delayed ground truth] --> M[Performance and drift]
+
+    L[Delayed ground truth] --> M[Performance and drift monitoring]
     K --> M
     M --> N{Retraining policy}
-    N -->|train candidate| D
+
+    N -->|train candidate| B
+    N -->|skip or block| O[Retain active model]
+
+    class A,K,L infrastructure
+    class B,C,D,E,M automation
+    class F,N pending
+    class H terracotta
+    class O infrastructure
+    class G,I,J success
+
+    classDef infrastructure fill:#E8F0ED,stroke:#8BA99E,color:#123B35
+    classDef automation fill:#D8F3E8,stroke:#00866E,color:#123B35
+    classDef success fill:#00866E,stroke:#006B58,color:#FFFFFF
+    classDef terracotta fill:#F3E2DC,stroke:#BF735F,color:#633C32
+    classDef pending fill:#FFF2D6,stroke:#C9A04A,color:#70591E
+    linkStyle default stroke:#8BA99E,stroke-width:1.5px
 ```
 
-The system deliberately separates:
+The architecture deliberately separates model training, promotion,
+release activation and application deployment.
 
-- model registration from model promotion;
-- promotion from serving-release activation;
-- application deployment from model rollback;
-- service reliability from model-quality monitoring;
-- retraining authorization from champion replacement.
+A registered model version alone is not sufficient for forecasting.
+The serving release also contains its compatible forecasting state,
+store metadata, known calendar and target transformation.
 
-See [System architecture](docs/architecture.md) for component boundaries and
-runtime responsibilities.
+See [System architecture](docs/architecture.md) and
+[Serving releases](docs/serving-releases.md).
 
-## End-to-End Lifecycle
+## Forecasting API
 
-A normal training lifecycle:
+The FastAPI application accepts store-level forecasting records
+without requiring clients to construct the complete model feature
+vector.
 
-1. ingests and validates source data;
-2. builds known-calendar and forecasting features;
-3. persists the latest store-level forecasting state;
-4. creates chronological train and validation splits;
-5. trains an XGBoost candidate;
-6. evaluates predictions on the original sales scale;
-7. logs the run and model signature to MLflow;
-8. registers the candidate;
-9. compares it with the current champion;
-10. publishes a release only after successful promotion;
-11. activates the release pointer;
-12. makes the complete bundle available to the API.
+The serving layer resolves the model-specific forecasting artifacts
+from the active release.
 
-A model version cannot serve forecasts by itself. The active release also
-contains:
-
-- store metadata;
-- latest forecasting state;
-- known calendar;
-- target transformation;
-- model and dataset lineage;
-- artifact checksums.
-
-See [Serving releases](docs/serving-releases.md) for publication, activation
-and rollback guarantees.
-
-## Local Quick Start
-
-### Prerequisites
-
-- Python 3.12.9
-- `uv`
-- Docker with Docker Compose
-- GNU Make
-
-### Install and configure
-
-```bash
-git clone \
-  git@github.com:SL14-SL/mlops-sales-forecasting-next.git
-
-cd mlops-sales-forecasting-next
-
-cp .env.example .env
-uv sync --locked
-```
-
-Change the development API key in `.env` before exposing the application
-outside your local machine.
-
-### Add the Rossmann data
-
-Place the source files under:
-
-```text
-data/raw/train.csv
-data/raw/store.csv
-data/raw/test.csv
-```
-
-Raw data is excluded from Git. Users are responsible for obtaining the
-Rossmann Store Sales dataset and complying with its original license and usage
-conditions.
-
-### Run quality checks
-
-```bash
-make check
-docker compose config --quiet
-```
-
-### Start local services
-
-Start MLflow:
-
-```bash
-make mlflow-up
-```
-
-Start the API:
-
-```bash
-make api-rebuild
-```
-
-Start the full monitoring stack:
-
-```bash
-make monitoring-up
-```
-
-Start Prefect when orchestration is required:
-
-```bash
-make prefect-up
-
-export PREFECT_API_URL=http://127.0.0.1:4200/api
-
-make prefect-pool
-make prefect-deploy
-make prefect-worker
-```
-
-`make prefect-worker` runs in the foreground and should normally use a separate
-terminal.
-
-### Local endpoints
-
-| Service | URL |
+| Endpoint | Purpose |
 |---|---|
-| Forecasting API | `http://localhost:8000` |
-| Swagger UI | `http://localhost:8000/docs` |
-| Streamlit dashboard | `http://localhost:8501` |
-| MLflow | `http://localhost:5000` |
-| Prefect | `http://localhost:4200` |
-| Prometheus | `http://localhost:9090` |
-| Alertmanager | `http://localhost:9093` |
-| Grafana | `http://localhost:3000` |
+| `GET /livez` | Application liveness |
+| `GET /readyz` | Serving readiness |
+| `POST /predict` | Authenticated batch forecasting |
+| `POST /admin/reload` | Authenticated serving-bundle reload |
+| `GET /metrics` | Prometheus metrics |
+| `GET /monitoring/summary` | Aggregated monitoring state |
 
-See [Local development](docs/local-development.md) for the complete setup and
-service workflow.
+Example prediction request:
 
-## API Contract
-
-### Health
-
-Process liveness:
-
-```bash
-curl \
-  --fail \
-  http://localhost:8000/livez
+```json
+{
+  "inputs": [
+    {
+      "Store": 1,
+      "Date": "2015-04-28",
+      "Open": 1,
+      "Promo": 1,
+      "StateHoliday": "0",
+      "SchoolHoliday": 0
+    }
+  ]
+}
 ```
 
-Serving readiness:
+Illustrative response:
 
-```bash
-curl \
-  --include \
-  http://localhost:8000/readyz
+```json
+{
+  "status": "success",
+  "release_id": "release-example",
+  "predictions": [
+    {
+      "row_index": 0,
+      "horizon_step": 1,
+      "prediction": 4967.65
+    }
+  ]
+}
 ```
 
-Readiness returns HTTP `503` until a complete active serving release has been
-loaded.
+The actual prediction depends on the active release. Requested
+forecast dates must be covered by its known calendar.
 
-### Prediction
+The reference endpoint returns one forecast per input record,
+with `horizon_step=1`.
 
-Predictions require the configured API key:
+See [Forecasting API](docs/api.md) for authentication, validation,
+request semantics and error handling.
 
-```bash
-curl \
-  --request POST \
-  --header "Content-Type: application/json" \
-  --header "X-API-Key: replace-with-a-local-development-key" \
-  --data '{
-    "inputs": [
-      {
-        "Store": 1,
-        "Date": "2026-09-28",
-        "Open": 1,
-        "Promo": 1,
-        "StateHoliday": "0",
-        "SchoolHoliday": 0
-      }
-    ]
-  }' \
-  http://localhost:8000/predict
-```
+## Controlled Model Lifecycle
 
-Each input row represents one store and forecast date. The serving layer:
+Automated retraining evaluates monitoring evidence rather than
+automatically replacing the model on a fixed schedule.
 
-1. validates the request;
-2. joins release-specific store metadata;
-3. joins the known calendar;
-4. injects lag and rolling state;
-5. aligns features with the model contract;
-6. applies the inverse target transformation.
+The lifecycle separates three decisions:
 
-Unknown stores, malformed fields and dates outside the known calendar are
-rejected with HTTP `422`.
+| Decision | Responsibility |
+|---|---|
+| Retraining authorization | Determine whether training is justified and permitted |
+| Candidate promotion | Determine whether the challenger satisfies the quality requirements |
+| Serving activation | Validate and load the complete approved release |
+
+Candidate training is subject to data-quality requirements,
+minimum and maximum training-data limits, cooldown and
+duplicate-decision protection.
+
+A trained candidate does not automatically become the champion.
+
+Failed serving reloads preserve an existing valid bundle.
+
+See [Retraining policy](docs/retraining-policy.md) and
+[Operational reliability](docs/operational-reliability.md).
+
+## Validation Results
+
+### Controlled Concept Drift
+
+The reference experiment compares two matched forecasting
+lifecycles over 95 simulated days:
+
+- a static champion without retraining;
+- a managed lifecycle with policy-controlled retraining and promotion.
+
+The experiment gradually reduces promotional effectiveness
+while preserving non-promotional ground truth.
+
+Both scenarios restore the same initial baseline and are
+evaluated on identical observations.
+
+### Forecasting Performance
+
+| Metric | Static champion | Managed lifecycle |
+|---|---:|---:|
+| Final-window RMSE | 930.79 | 850.07 |
+| Relative RMSE improvement | — | **8.67%** |
+| Promotion-segment improvement | — | **9.47%** |
+| Non-promotion-segment improvement | — | **2.34%** |
+| Candidate retrainings | 0 | 3 |
+| Champion promotions | 0 | 1 |
 
 <p align="center">
   <img
-    src="docs/images/api-openapi-contract.png"
-    alt="FastAPI OpenAPI contract with health, reload and prediction endpoints"
+    src="docs/images/lifecycle-segment-performance.png"
+    alt="Forecast RMSE comparison for all open stores, promotion and non-promotion segments"
     width="900"
   >
 </p>
 
-<p align="center">
-  <em>
-    The generated OpenAPI contract exposes separate liveness, readiness,
-    controlled reload and authenticated prediction endpoints.
-  </em>
-</p>
+Three challengers were trained, but only one passed the configured
+promotion checks and replaced the champion.
 
-## Monitoring and Dashboards
+The results describe the final seven-day evaluation window
+containing 6,710 open-store observations.
 
-Prometheus metrics are exposed at:
+They demonstrate controlled model adaptation, not guaranteed
+forecasting improvements or measured production business impact.
 
-```text
-http://localhost:8000/metrics
-```
+The complete methodology, evaluation limitations and reproduction
+instructions are available in:
 
-The aggregate model-operational state is exposed at:
+- [Testing and evaluation](docs/evaluation.md)
+- [Lifecycle simulation reference results](examples/lifecycle_simulation/)
 
-```text
-http://localhost:8000/monitoring/summary
-```
+## Cloud Deployment and Verification
 
-The Streamlit dashboard combines:
+The shared forecasting application supports local execution and
+provider-specific infrastructure on Google Cloud and AWS.
 
-- active release and readiness;
-- rolling RMSE, MAE and bias;
-- feature-drift results;
-- automated-retraining state;
-- estimated training costs;
-- lifecycle-simulation results.
+| Capability | Google Cloud | AWS |
+|---|---|---|
+| API serving | Cloud Run | ECS/Fargate |
+| Application storage | GCS | S3 |
+| Container registry | Artifact Registry | ECR |
+| GitHub authentication | Workload Identity Federation | OIDC |
+| Infrastructure | Terraform | Terraform |
+| Cloud-hosted training | External execution | ECS/Fargate |
+| Managed MLflow infrastructure | External service | ECS/Fargate, RDS and S3 |
+| Portable serving releases | Supported | Supported |
 
-Grafana provides service-oriented views for traffic, latency, errors,
-readiness and model-observability metrics.
+### Google Cloud
 
-The monitoring store writes only explicitly allowlisted inference fields.
-Technical application logs do not contain raw request records or prediction
-values.
+The reference API was deployed to a real private Cloud Run
+service using Terraform and keyless GitHub Actions authentication.
 
-See [Monitoring, SLOs and alerting](docs/monitoring-and-slos.md) for metric
-definitions, thresholds and alert rules.
+Verification included:
+
+- successful deployment and portable model loading from GCS;
+- authenticated readiness and prediction requests;
+- deployment of a second application revision;
+- restoration of traffic to the previous Cloud Run revision;
+- successful inference after rollback.
 
 <p align="center">
   <img
-    src="docs/images/grafana-prediction-overview.png"
-    alt="Grafana dashboard showing prediction traffic, error rate and latency percentiles"
+    src="docs/images/cloud-run-rollback.png"
+    alt="Verified Google Cloud Run application revision rollback"
     width="900"
   >
 </p>
 
-<p align="center">
-  <em>
-    Prometheus and Grafana expose prediction throughput, request status,
-    error rate and p50/p95 model-serving latency from real API requests.
-  </em>
-</p>
+The GCP reference infrastructure focuses on serving. Cloud-hosted
+training orchestration and managed MLflow require external services.
 
-## Lifecycle Simulation
+See [Google Cloud architecture](docs/gcp-architecture.md).
 
-The project includes a controlled simulation of delayed Ground Truth,
-promotional concept drift, monitoring decisions, candidate training and
-gated promotion.
+### AWS
 
-The reference comparison covers 95 days. Static and managed runs start
-from the same initial baseline and use isolated simulation workspaces.
+The reference development environment was verified on AWS
+in `eu-north-1` on November 18, 2026.
 
-See the [reference results and reproduction instructions](examples/lifecycle_simulation/README.md)
-for service setup, configuration and commands.
+Verification included:
 
-Generated outputs are stored under:
+- authenticated FastAPI serving through the AWS gateway;
+- persistent MLflow tracking and registry infrastructure;
+- portable serving releases stored in S3;
+- cloud-hosted training and lifecycle execution;
+- reproduction of the complete 95-day lifecycle comparison;
+- live serving-release switching and rollback.
 
-```text
-examples/lifecycle_simulation/generated/
-```
+The Fargate simulation reproduced the reference final-window
+RMSE improvement of 8.67%.
 
-The simulation does not modify the normal development release pointer or
-serving artifacts.
-
-Open the Streamlit dashboard and select **Lifecycle Simulation** to inspect
-the versioned reference results.
-
-## Automated Retraining
-
-The Prefect deployment evaluates monitoring evidence daily at 03:00 in the
-`Europe/Berlin` timezone.
-
-The policy considers:
-
-- validated and previously unprocessed Ground Truth;
-- minimum and maximum row limits;
-- persistent forecast degradation;
-- persistent drift for the same feature;
-- cooldown state;
-- scheduled-refresh interval;
-- duplicate decision IDs.
-
-Possible actions are:
-
-- `block`;
-- `skip`;
-- `train_candidate`.
-
-A candidate changes serving only after passing the independent promotion
-policy. See [Retraining policy](docs/retraining-policy.md).
-
-## Cloud Deployment
-
-The Google Cloud reference deployment uses:
-
-- Cloud Storage for Terraform state and application artifacts;
-- Workload Identity Federation for keyless GitHub Actions authentication;
-- Artifact Registry for immutable container images;
-- Secret Manager for the API key;
-- Cloud Run for the serving API;
-- Terraform for reproducible infrastructure.
-
-The included stack does not provision managed MLflow, Prefect or a cloud
-training worker. Those services must be supplied separately for a complete
-cloud-hosted training lifecycle.
-
-Deployment follows a reviewed plan-before-apply workflow:
-
-```bash
-gh workflow run \
-  deploy.yml \
-  --field environment=dev \
-  --field apply_changes=false
-```
-
-After reviewing the uploaded Terraform plan:
-
-```bash
-gh workflow run \
-  deploy.yml \
-  --field environment=dev \
-  --field apply_changes=true
-```
-
-### Verified cloud deployment and rollback
-
-The development API was deployed to a real private Google Cloud Run service
-through Terraform and keyless GitHub Actions authentication. The deployed
-service loaded its portable model release from GCS and returned successful
-readiness and authenticated prediction responses.
-
-A second Cloud Run revision was then created and the repository's rollback
-workflow restored 100 percent of traffic to the previous revision. Readiness
-and model inference remained successful after the rollback.
-
-See:
-
-- [Cloud deployment](docs/cloud-deployment.md)
-- [Google Cloud production demo](docs/production-demo.md)
-- [Cloud deployment and rollback verification](docs/cloud-deployment-and-rollback.md)
-
-
-### Verified AWS lifecycle
-
-The development system was verified on AWS in `eu-north-1` on November 18, 2026.
-GitHub Actions deploys the FastAPI service and MLflow to ECS/Fargate using OIDC.
-MLflow stores metadata in RDS PostgreSQL and model artifacts in S3. The API loads
-validated portable releases from S3 and serves authenticated predictions.
-
-The existing 95-day simulation ran on Fargate with the same logical-time
-cooldown and controlled promo-effect drift as the local simulator. From one
-shared initial baseline, the managed arm reduced final-window RMSE from 930.79
-to 850.07 (8.67%), with three retrainings and one champion promotion. These
-results reproduce the documented reference comparison.
-
-A separate live API test verified registry version and release switching
-`1 -> 2 -> 1`, including authenticated predictions after the switch and rollback.
-That technical test deliberately used identical model weights. Simulation
-promotion and reloading occurred in an isolated workspace; the simulation did
-not replace the live API model.
-
-![AWS lifecycle comparison](docs/images/aws-95-day-simulation-results.png)
-
-See [AWS verification and screenshots](docs/aws-verification.md) for the
-evidence, scope and remaining operational limits.
-
-- [AWS lifecycle and GCP capability mapping](docs/aws-lifecycle.md)
-- [AWS lifecycle simulation](docs/aws-simulation.md)
-- [Managed MLflow on AWS](docs/aws-mlflow.md)
-- [AWS training](docs/aws-training.md)
-- [AWS serving](docs/aws-serving.md)
-
-## Testing and Security
-
-The repository includes:
-
-- unit tests for domain and infrastructure components;
-- integration tests for API and real MLflow lifecycle behavior;
-- Ruff linting;
-- locked dependency resolution with `uv`;
-- API container smoke testing;
-- dependency auditing with `pip-audit`;
-- repository and container scanning with Trivy;
-- non-root container execution;
-- API-key protected prediction and admin endpoints;
-- environment-specific secret injection;
-- checksummed immutable serving artifacts;
-- keyless GitHub-to-Google-Cloud authentication.
-
-Run the local quality gate:
-
-```bash
-make check
-docker compose config --quiet
-git diff --check
-```
-
-GitHub Actions workflows cover CI, security scanning, Terraform validation,
-deployment and Cloud Run rollback.
+A separate live serving test verified release switching and rollback
+between model versions using identical model weights.
 
 <p align="center">
   <img
-    src="docs/images/github-actions-checks.png"
-    alt="Successful GitHub Actions checks for tests, dependency audit, repository scan and container scan"
+    src="docs/images/aws-api-release-switch-and-rollback.png"
+    alt="Verified AWS serving-release switch, readiness and rollback"
     width="900"
   >
 </p>
 
-<p align="center">
-  <em>
-    Pull requests are gated by automated tests, dependency auditing,
-    repository scanning and container-image scanning.
-  </em>
-</p>
+Simulation promotion occurred in an isolated workspace and did not
+replace the live API model.
+
+The repository also includes a SageMaker-compatible isolated
+training option. Local execution is verified, while SageMaker
+cloud execution remains unverified because the required
+training-instance quota was unavailable.
+
+See [AWS architecture](docs/aws-architecture.md) for the cloud
+implementation, verification evidence and operational boundaries.
 
 ## Technology Stack
 
@@ -572,100 +387,207 @@ deployment and Cloud Run rollback.
 |---|---|
 | Language | Python 3.12 |
 | Forecasting | XGBoost, pandas, NumPy |
-| Data artifacts | Parquet and JSON |
-| API | FastAPI and Uvicorn |
+| Data validation | Pandera, Pydantic |
+| Data artifacts | Parquet, JSON |
+| API | FastAPI, Uvicorn |
 | Tracking and registry | MLflow |
 | Orchestration | Prefect |
-| Storage abstraction | fsspec and gcsfs |
-| Monitoring | Prometheus and Grafana |
+| Storage | fsspec, gcsfs, s3fs |
+| Operational monitoring | Prometheus, Grafana |
 | Alerting | Alertmanager |
-| Dashboard | Streamlit and Plotly |
-| Containers | Docker and Docker Compose |
+| Application dashboard | Streamlit, Plotly |
+| Containers | Docker, Docker Compose |
 | Infrastructure | Terraform |
-| Cloud | Google Cloud Run, GCS and Artifact Registry |
+| Cloud platforms | Google Cloud, AWS |
 | CI/CD | GitHub Actions |
-| Quality and security | pytest, Ruff, pip-audit and Trivy |
+| Testing and quality | pytest, Ruff |
+| Security scanning | pip-audit, Trivy |
+| Dependency management | uv |
 
-## Project Structure
+## Quick Start
 
-```text
-.
-├── configs/                         # Environment and lifecycle configuration
-├── docs/                            # Architecture and operations documentation
-├── examples/lifecycle_simulation/  # Versioned reference experiment results
-├── infrastructure/                 # Terraform bootstrap and application stack
-├── monitoring/                     # Prometheus, Grafana and Alertmanager
-├── scripts/                        # Lifecycle simulation entry point
-├── src/mlops_sales_forecasting/
-│   ├── api/                        # FastAPI application and routers
-│   ├── configs/                    # Configuration and environment handling
-│   ├── data/                       # Ingestion, validation and features
-│   ├── inference/                  # Prediction and serving releases
-│   ├── monitoring/                 # Performance, drift and dashboards
-│   ├── notifications/              # Lifecycle event delivery
-│   ├── orchestration/              # Prefect lifecycle flows
-│   ├── pipeline/                   # Reusable training pipeline contracts
-│   ├── simulation/                 # Isolated lifecycle simulation
-│   ├── storage/                    # Local and GCS filesystem abstraction
-│   ├── tracking/                   # MLflow and promotion services
-│   └── training/                   # XGBoost training and evaluation
-└── tests/                           # Unit and integration tests
+### Prerequisites
+
+- Python 3.12
+- uv
+- Docker with Docker Compose
+- Git
+- make
+
+Cloud credentials are not required for local execution.
+
+### 1. Install and configure
+
+```bash
+git clone https://github.com/SL14-SL/mlops-sales-forecasting.git
+cd mlops-sales-forecasting
+
+cp .env.example .env
+uv sync --locked --dev
 ```
 
-## Design Decisions and Limitations
+Configure the local development API key in `.env`.
 
-This is a production-oriented portfolio implementation, not a fully managed
-enterprise forecasting platform.
+### 2. Explore the reference results
 
-Important limitations:
+```bash
+make dashboard-up
+```
 
-- raw Rossmann data is excluded from version control;
-- forecasts are point estimates rather than prediction intervals;
-- the lifecycle experiment uses controlled synthetic drift;
-- the reference cloud stack deploys serving infrastructure, not managed
-  training infrastructure;
-- production thresholds require calibration against real business costs;
-- organization-specific networking, retention and IAM policies require
-  additional hardening;
-- cost monitoring is an engineering estimate rather than provider billing
-  data.
+Open [http://localhost:8501](http://localhost:8501) and select
+**Lifecycle Simulation** to inspect the versioned forecasting
+comparison.
 
-Potential extensions include probabilistic forecasts, hierarchical
-aggregation, shadow evaluation, managed cloud orchestration and billing-data
-integration.
+A trained development champion is not required to inspect the
+checked-in simulation results.
+
+### 3. Prepare the forecasting dataset
+
+Obtain the
+[Rossmann Store Sales dataset](https://www.kaggle.com/competitions/rossmann-store-sales/data)
+according to its applicable access and usage conditions.
+
+Place the required files under:
+
+```text
+data/raw/train.csv
+data/raw/store.csv
+```
+
+The original `test.csv` is optional.
+
+Raw datasets are excluded from Git.
+
+### 4. Train and serve a model
+
+Start MLflow and Prefect:
+
+```bash
+make mlflow-up
+make prefect-up
+
+export APP_ENV=dev
+export MLFLOW_TRACKING_URI=http://localhost:5000
+export PREFECT_API_URL=http://127.0.0.1:4200/api
+
+make prefect-pool
+make prefect-deploy
+```
+
+Start the worker in a separate terminal:
+
+```bash
+export PREFECT_API_URL=http://127.0.0.1:4200/api
+make prefect-worker
+```
+
+Trigger the initial training deployment:
+
+```bash
+uv run prefect deployment run \
+  'mlops-sales-forecasting-training/local-training'
+```
+
+After successful training and release publication, start the API
+and monitoring services:
+
+```bash
+make api-rebuild
+make monitoring-up
+```
+
+Verify serving readiness:
+
+```bash
+curl --fail-with-body http://localhost:8000/readyz
+```
+
+### Local Interfaces
+
+| Service | Address |
+|---|---|
+| Swagger UI | [localhost:8000/docs](http://localhost:8000/docs) |
+| Streamlit dashboard | [localhost:8501](http://localhost:8501) |
+| MLflow | [localhost:5000](http://localhost:5000) |
+| Prefect | [localhost:4200](http://localhost:4200) |
+| Grafana | [localhost:3000](http://localhost:3000) |
+| Prometheus | [localhost:9090](http://localhost:9090) |
+| Alertmanager | [localhost:9093](http://localhost:9093) |
+
+See [Local development](docs/local-development.md) for the complete
+setup, training, monitoring and shutdown workflow.
+
+## Testing and Security
+
+The repository includes automated unit and integration tests
+covering forecasting, tracking, promotion, serving, monitoring
+and lifecycle execution.
+
+The recorded local validation on December 3, 2026 completed with
+**1,084 passing tests**.
+
+GitHub Actions provides:
+
+- automated linting and testing;
+- dependency and repository security scanning;
+- container build and security validation;
+- non-root execution checks;
+- Terraform validation;
+- cloud deployment and rollback workflows.
+
+Run the local quality checks:
+
+```bash
+make check
+docker compose config --quiet
+```
+
+See [Testing and evaluation](docs/evaluation.md) for the recorded
+test results, complete validation scope and limitations.
 
 ## Documentation
 
-- [System architecture](docs/architecture.md)
-- [Local development](docs/local-development.md)
-- [Monitoring, SLOs and alerting](docs/monitoring-and-slos.md)
-- [Retraining policy](docs/retraining-policy.md)
-- [Serving releases](docs/serving-releases.md)
-- [Cloud deployment](docs/cloud-deployment.md)
-- [AWS training: local container, infrastructure, and cloud job preparation](docs/aws-training.md)
-- [AWS serving](docs/aws-serving.md)
-- [Cloud teardown](docs/cloud-teardown.md)
-- [Google Cloud production demo](docs/production-demo.md)
-- [Operations runbook](docs/operations-runbook.md)
-- [Template update workflow](docs/template-updates.md)
+| Document | Content |
+|---|---|
+| [System architecture](docs/architecture.md) | Component boundaries and reusable application layers |
+| [Forecasting API](docs/api.md) | Request contracts, authentication and prediction behavior |
+| [Serving releases](docs/serving-releases.md) | Publication, activation, validation and rollback |
+| [Retraining policy](docs/retraining-policy.md) | Training authorization and promotion guardrails |
+| [Monitoring and SLOs](docs/monitoring-and-slos.md) | Metrics, alerting, drift and delayed-label evaluation |
+| [Testing and evaluation](docs/evaluation.md) | Experimental methodology and validation results |
+| [Local development](docs/local-development.md) | Reproducible local setup and execution |
+| [Google Cloud architecture](docs/gcp-architecture.md) | GCP infrastructure and deployment verification |
+| [AWS architecture](docs/aws-architecture.md) | AWS infrastructure, managed MLflow and lifecycle execution |
+| [Operational reliability](docs/operational-reliability.md) | Failure isolation and recovery mechanisms |
 
-## Dataset
+## Demo Scope
 
-The project uses the Rossmann Store Sales dataset, containing daily sales,
-promotions, store availability, holidays and store metadata.
+This repository is a production-oriented portfolio implementation,
+not a fully managed enterprise forecasting platform.
 
-Raw files are intentionally excluded from Git.
+The reference implementation demonstrates:
 
-## License
+- point forecasts using one retail dataset;
+- controlled adaptation under synthetic concept drift;
+- policy-controlled model governance;
+- authenticated serving and validated model releases;
+- local observability and verified cloud capabilities.
 
-This project is licensed under the MIT License.
+Important boundaries include:
 
-## Author
+- the current API does not expose recursive multi-step forecasting;
+- raw datasets are not included;
+- simulation results do not establish guaranteed production improvements;
+- cloud infrastructure does not provision a complete managed
+  observability stack;
+- production capacity, high availability and disaster recovery
+  require separate validation;
+- customer-specific data, forecasting horizons, thresholds,
+  security and retention requirements require adaptation.
 
-**Steffen Lauterbach**
-MLOps Engineer
+## Related Projects
 
-Focused on production-oriented ML systems, safe model deployment, monitoring,
-retraining workflows and cloud infrastructure.
-
-[LinkedIn](https://www.linkedin.com/in/92-steffen-lauterbach)
+| Project | Focus |
+|---|---|
+| [MLOps Project Template](https://github.com/SL14-SL/mlops-project-template) | Reusable project generation for forecasting and classification systems |
+| [Classification & Decisioning MLOps Blueprint](https://github.com/SL14-SL/mlops-churn-prediction) | Classification, business decision policies, model monitoring and controlled retraining |

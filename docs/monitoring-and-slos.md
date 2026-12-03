@@ -2,34 +2,35 @@
 
 ## Purpose
 
-This document describes the observability model for the Sales Forecasting
-MLOps system.
+The monitoring architecture separates operational service health
+from forecasting quality and model lifecycle evidence.
 
-The monitoring design separates:
+It provides visibility into:
 
-- service health and request behavior;
+- API availability, errors and latency;
 - serving-bundle readiness;
-- prediction execution;
-- forecast quality after delayed labels arrive;
+- prediction execution and output distributions;
+- forecast quality after delayed ground truth arrives;
 - feature drift;
 - automated-retraining decisions;
 - estimated training costs.
 
-No single metric is treated as sufficient evidence for retraining or model
-promotion.
+Individual monitoring signals do not directly authorize model
+replacement. Retraining and promotion remain subject to independent
+policy decisions.
 
 ## Monitoring Layers
 
 | Layer | Source | Primary consumer |
 |---|---|---|
-| Service metrics | FastAPI middleware and Prometheus client | Prometheus and Grafana |
-| Serving readiness | `ModelManager` and `/readyz` | Prometheus alerts and operators |
-| Prediction metrics | Prediction router and model observability | Grafana dashboards |
-| Inference history | Allowlisted immutable Parquet partitions | Monitoring refresh |
-| Forecast performance | Predictions joined with delayed ground truth | Retraining policy and dashboard |
-| Feature drift | Reference and recent inference features | Retraining policy and dashboard |
-| Retraining state | Persisted policy decisions | API summary and Streamlit |
-| Training costs | Completed MLflow runs and configured hourly rate | Streamlit dashboard |
+| Service metrics | FastAPI middleware | Prometheus and Grafana |
+| Serving readiness | `ModelManager` | Health endpoints and alerts |
+| Prediction metrics | Prediction router and model observability | Grafana |
+| Inference history | Allowlisted Parquet partitions | Monitoring refresh |
+| Forecast performance | Predictions and delayed ground truth | Retraining policy |
+| Feature drift | Reference and inference features | Retraining policy |
+| Retraining state | Persisted lifecycle decisions | API summary and Streamlit |
+| Training costs | MLflow runs and configured hourly rate | Streamlit |
 
 ## Operational Metrics
 
@@ -39,192 +40,209 @@ The API exposes Prometheus-compatible metrics at:
 http://localhost:8000/metrics
 ```
 
-Prometheus scrapes the API every 15 seconds.
+The local Prometheus configuration scrapes the API every 15 seconds.
 
-Important service metrics include:
+### Service Metrics
 
-- total HTTP requests by status code;
-- request latency histogram;
-- request rate;
-- server-error ratio;
-- availability ratio;
-- p95 latency;
-- latency-SLI ratio;
+- HTTP request counts and status codes;
+- request rate and server-error ratio;
+- request latency distribution and p95 latency;
+- availability and latency SLI ratios;
 - remaining error-budget ratio;
 - serving readiness.
 
-Prediction-specific metrics include:
+### Prediction and Model Metrics
 
-- prediction request rate;
-- prediction observation rate;
+- prediction request and observation rates;
 - prediction error ratio;
 - p95 prediction latency;
 - forecast value distribution;
-- requested forecast-horizon distribution;
-- forecast MAE, RMSE and bias after feedback;
+- forecast-horizon distribution;
+- forecast RMSE, MAE and bias after feedback;
 - number of features currently marked as drifted.
+
+The reference prediction endpoint currently returns `horizon_step=1`.
 
 Recording rules are defined in:
 
-```text
-monitoring/prometheus/recording_rules.yml
-```
+[`monitoring/prometheus/recording_rules.yml`](../monitoring/prometheus/recording_rules.yml)
 
 ## Service-Level Objectives
 
-The provided recording rules model these example objectives:
+The provided recording rules and alerts implement the following
+reference objectives and operational targets:
 
 | Objective | Target |
 |---|---:|
-| Successful API responses | At least `99.5%` |
-| Requests completed within one second | Measured as a rolling five-minute ratio |
-| API p95 request latency | At most `1 second` |
-| Prediction error ratio | At most `5%` |
-| Prediction p95 latency | At most `1 second` |
-| Serving readiness | One complete serving bundle must be active |
+| API availability | At least 99.5% |
+| API p95 request latency | At most 1 second |
+| Prediction error ratio | At most 5% |
+| Prediction p95 latency | At most 1 second |
+| Serving readiness | Complete serving bundle available |
 
-The error-budget recording rule uses an allowed server-error ratio of `0.5%`.
-These are demonstration SLOs and must be calibrated against real traffic,
-business impact and infrastructure capacity before production use.
+The latency SLI additionally measures the proportion of requests
+completed within one second over a rolling five-minute window.
+
+The error-budget recording rule uses an allowed server-error
+ratio of 0.5%.
+
+These values represent demonstration objectives rather than
+contractually guaranteed service levels.
+
+They must be calibrated against representative traffic,
+business requirements and infrastructure capacity.
 
 ## Alert Rules
 
-Prometheus evaluates the following alerts:
-
 | Alert | Condition | Duration | Severity |
 |---|---|---:|---|
-| `MlopsApiDown` | API scrape target is unavailable | 2 minutes | critical |
-| `MlopsApiHighServerErrorRate` | More than 5% server errors with meaningful traffic | 5 minutes | warning |
-| `MlopsApiHighP95Latency` | API p95 latency exceeds 1 second with meaningful traffic | 5 minutes | warning |
-| `PredictionErrorRateHigh` | Prediction error ratio exceeds 5% | 10 minutes | warning |
-| `PredictionLatencyHigh` | Prediction p95 latency exceeds 1 second | 10 minutes | warning |
-| `MlopsServingBundleNotReady` | API is reachable but no complete bundle is ready | 2 minutes | critical |
+| `MlopsApiDown` | API scrape target unavailable | 2 min | critical |
+| `MlopsApiHighServerErrorRate` | Server errors above 5% with meaningful traffic | 5 min | warning |
+| `MlopsApiHighP95Latency` | API p95 latency above 1 second with meaningful traffic | 5 min | warning |
+| `PredictionErrorRateHigh` | Prediction error ratio above 5% | 10 min | warning |
+| `PredictionLatencyHigh` | Prediction p95 latency above 1 second | 10 min | warning |
+| `MlopsServingBundleNotReady` | API reachable but no complete bundle ready | 2 min | critical |
 
-Alert definitions are stored in:
+The alert thresholds are distinct from the service-level objectives.
 
-```text
-monitoring/prometheus/alerts.yml
-monitoring/prometheus/serving_readiness.yml
-```
+An alert may indicate an operational issue without necessarily
+establishing that the forecasting model requires retraining.
+
+Alert definitions are maintained in:
+
+- [`alerts.yml`](../monitoring/prometheus/alerts.yml)
+- [`serving_readiness.yml`](../monitoring/prometheus/serving_readiness.yml)
 
 ## Alertmanager
 
-Alertmanager is available locally at:
+The local Alertmanager instance is available at:
 
-```text
-http://localhost:9093
-```
+[http://localhost:9093](http://localhost:9093)
 
-The local configuration:
+| Setting | Configured behavior |
+|---|---|
+| Alert grouping | Alert name, service and severity |
+| Initial group wait | 15 seconds |
+| Group interval | 5 minutes |
+| Repeat interval | 4 hours |
+| Inhibition | Matching warnings suppressed while a critical alert is active |
 
-- groups alerts by alert name, service and severity;
-- waits 15 seconds before sending the first grouped notification;
-- groups subsequent updates for five minutes;
-- repeats unresolved alerts every four hours;
-- suppresses matching warning alerts while a critical alert is active.
+The default `local-alerts` receiver does not deliver external
+notifications.
 
-The default `local-alerts` receiver does not send notifications externally.
-Production environments should configure an approved webhook, email or
-incident-management receiver.
+Customer deployments require an approved notification receiver,
+such as a webhook, email or incident-management integration.
 
-The configuration is stored in:
+Configuration:
 
-```text
-monitoring/alertmanager/alertmanager.yml
-```
+[`monitoring/alertmanager/alertmanager.yml`](../monitoring/alertmanager/alertmanager.yml)
 
-## Grafana
+## Grafana Dashboards
 
 Grafana is available locally at:
 
-```text
-http://localhost:3000
-```
+[http://localhost:3000](http://localhost:3000)
 
-The default credentials come from these environment variables:
-
-```text
-GRAFANA_ADMIN_USER
-GRAFANA_ADMIN_PASSWORD
-```
+Administrative credentials are configured through
+`GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD`.
 
 Prometheus is provisioned automatically as the default data source.
 
-The repository contains four dashboards:
-
 | Dashboard | Purpose |
 |---|---|
-| `api-overview.json` | API request volume, errors and latency |
+| `api-overview.json` | API traffic, errors and latency |
 | `slo-overview.json` | Availability, latency SLI and error budget |
 | `prediction-overview.json` | Prediction traffic, failures and execution latency |
 | `model-observability.json` | Forecast quality, output distributions and feature drift |
 
-<p align="center">
-  <img
-    src="images/grafana-slo-overview.png"
-    alt="Grafana SLO dashboard with availability, error budget and p95 API latency"
-    width="900"
-  >
-</p>
+### SLO Overview
 
-<p align="center">
-  <em>
-    The SLO overview derives availability, remaining error budget and p95
-    latency from Prometheus recording rules over observed API traffic.
-  </em>
-</p>
+![Grafana availability, error budget and latency dashboard](images/grafana-slo-overview.png)
 
-Dashboard definitions are stored under:
+The SLO overview derives operational service indicators from
+Prometheus recording rules.
 
-```text
-monitoring/grafana/dashboards/
-```
+### Prediction Overview
+
+![Grafana prediction monitoring dashboard](images/grafana-prediction-overview.png)
+
+The prediction overview provides visibility into forecasting
+request activity and execution behavior.
+
+Dashboard definitions are maintained under:
+
+[`monitoring/grafana/dashboards/`](../monitoring/grafana/dashboards/)
 
 ## Streamlit Operations Dashboard
 
-The operations dashboard is available at:
+The operations dashboard is available locally at:
 
-```text
-http://localhost:8501
-```
+[http://localhost:8501](http://localhost:8501)
 
-It combines persisted model-operational state that is not naturally represented
-by short-lived Prometheus series:
+It combines persisted operational and model-quality evidence,
+including:
 
 - serving readiness and active release;
-- latest rolling forecast performance;
+- rolling forecast performance;
 - feature-drift results;
-- latest automated-retraining decision;
+- latest retraining decision;
 - MLflow-based training-cost estimates;
 - monthly training-cost scenarios.
 
-The second Streamlit page visualizes the lifecycle simulation and compares the
-static model with the policy-controlled retraining scenario.
+Training-cost estimates use recorded training durations and
+configured hourly rates.
+
+They are estimates rather than actual cloud billing measurements.
+
+The Lifecycle Simulation view compares the static champion
+with the managed retraining scenario.
+
+See [Testing and evaluation](evaluation.md) for the documented
+experiment and reference results.
 
 ## Inference History
 
-Successful predictions write an explicitly allowlisted monitoring record. The
-technical application logs do not contain raw request records or prediction
-values.
+When inference monitoring is enabled, successful predictions
+produce allowlisted monitoring records.
 
-Inference history is partitioned by date under:
+The logical storage layout is:
 
 ```text
 data/predictions/history/date=YYYY-MM-DD/
 ```
 
-Records include only the fields required for delayed-label evaluation and
-feature-drift analysis, such as:
+Records contain the information required for delayed-label
+evaluation and feature-drift analysis:
 
 - request and release identifiers;
-- store and forecast date;
+- store identifier and forecast date;
 - prediction value;
 - selected monitored features;
 - event timestamp.
 
-The write path is intentionally fail-safe by default. A monitoring-storage
-failure is logged but does not invalidate an otherwise successful prediction
-unless `monitoring.inference_logging.fail_on_error` is enabled.
+Technical application logs do not contain raw request payloads
+or individual prediction values.
+
+Inference monitoring records are distinct from technical logs
+and require appropriate storage access controls.
+
+The configured storage abstraction supports local filesystems,
+Google Cloud Storage and Amazon S3.
+
+### Persistence Failure Policy
+
+The inference-logging configuration controls whether persistence
+failures interrupt prediction execution.
+
+| `monitoring.inference_logging.fail_on_error` | Behavior |
+|---|---|
+| `false` | Log the failure and continue serving |
+| `true` | Propagate the persistence error |
+
+The reference configuration favors continued prediction availability.
+
+See [Operational reliability](operational-reliability.md) for
+the corresponding failure boundaries.
 
 ## Delayed Ground Truth
 
@@ -240,133 +258,200 @@ Each row must contain at least:
 - `Date`;
 - `Sales`.
 
-Repeated refreshes rebuild cumulative ground truth from all available batches.
-If duplicate `Store` and `Date` keys exist, the latest available value is
-retained.
+Monitoring refresh rebuilds cumulative ground truth from the
+available batches.
+
+When duplicate `Store` and `Date` combinations exist, the latest
+available value is retained.
 
 The refresh produces:
 
-```text
-data/monitoring/cumulative_ground_truth.csv
-data/monitoring/performance_rolling.parquet
-data/monitoring/feature_drift_history.parquet
-```
+| Artifact | Purpose |
+|---|---|
+| `cumulative_ground_truth.csv` | Consolidated observed sales |
+| `performance_rolling.parquet` | Historical rolling forecast metrics |
+| `feature_drift_history.parquet` | Historical feature-drift evaluations |
+
+These artifacts are stored under the configured monitoring path,
+represented locally by `data/monitoring/`.
 
 ## Forecast Performance
 
-Predictions are joined with delayed ground truth by the configured forecasting
-keys. The monitoring layer calculates rolling:
+Persisted predictions are joined with delayed ground truth
+using the configured forecasting keys.
 
-- root mean squared error;
-- mean absolute error;
-- forecast bias;
-- evaluated sample count.
+The monitoring layer calculates rolling RMSE, MAE, forecast
+bias and evaluated sample counts.
 
-The development retraining policy uses a seven-day rolling window with at
-least 500 matched samples.
-
-Configured degradation limits are:
-
-| Metric | Limit |
-|---|---:|
-| RMSE | `1375.0` |
-| MAE | `990.0` |
-| Absolute bias | `900.0` |
-
-Performance degradation must persist for two consecutive windows before it is
-treated as retraining evidence.
-
-## Feature Drift
-
-Feature drift compares recent inference features with the validated training
-reference.
-
-The development configuration monitors:
-
-### Numeric features
-
-- `CompetitionDistance`.
-
-Numeric drift uses the two-sample Kolmogorov-Smirnov test. Drift is detected
-only when both conditions hold:
-
-- p-value is below `0.01`;
-- KS statistic is above `0.10`.
-
-### Categorical features
-
-- `Promo`;
-- `Store`;
-- `StoreType`;
-- `Assortment`;
-- `StateHoliday`.
-
-Categorical drift uses a chi-square goodness-of-fit comparison with a p-value
-threshold of `0.01`.
-
-Both reference and current samples require at least 50 valid observations.
-The current inference lookback is 14 days.
-
-A single drift result is not sufficient for automatic retraining. Drift for
-the same feature must persist for two consecutive evaluation windows.
-
-## Retraining Evidence
-
-The signal collector combines monitoring evidence with lifecycle state.
-
-The development policy uses:
+The development configuration uses:
 
 | Setting | Value |
 |---|---:|
-| Minimum new training rows | `500` |
-| Maximum new training rows | `1,000,000` |
-| Cooldown | `168 hours` |
-| Scheduled refresh interval | `168 hours` |
-| Drift lookback | `14 days` |
-| Consecutive drift windows | `2` |
-| Consecutive degraded performance windows | `2` |
+| Rolling evaluation window | 7 days |
+| Minimum matched observations | 500 |
+| RMSE degradation limit | 1375.0 |
+| MAE degradation limit | 990.0 |
+| Absolute bias degradation limit | 900.0 |
+| Required consecutive degraded windows | 2 |
 
-The policy can return `skip`, `train_candidate` or `block`. Training a
-candidate does not imply promotion. The independent promotion policy still
-decides whether the challenger becomes the active champion.
+Performance degradation must persist across the configured
+number of evaluation windows before it becomes retraining evidence.
 
-See [Retraining policy](retraining-policy.md) for the complete decision order.
+Missing or insufficient ground truth does not establish
+successful model performance.
+
+## Feature Drift
+
+Feature-drift evaluation compares recent inference features
+with the validated training reference.
+
+### Monitored Features
+
+| Feature type | Features |
+|---|---|
+| Numeric | `CompetitionDistance` |
+| Categorical | `Promo`, `Store`, `StoreType`, `Assortment`, `StateHoliday` |
+
+### Numeric Drift
+
+Numeric features are evaluated using the two-sample
+Kolmogorov-Smirnov test.
+
+Both conditions must be satisfied:
+
+| Condition | Threshold |
+|---|---:|
+| KS test p-value | Below 0.01 |
+| KS statistic | Above 0.10 |
+
+### Categorical Drift
+
+Categorical features are evaluated using a chi-square
+goodness-of-fit comparison.
+
+The configured p-value threshold is 0.01.
+
+### Evaluation Requirements
+
+| Setting | Value |
+|---|---:|
+| Current inference lookback | 14 days |
+| Minimum reference observations | 50 |
+| Minimum current observations | 50 |
+| Required consecutive drift windows | 2 |
+
+Feature drift must persist for the same feature across
+consecutive evaluation windows.
+
+A single drift detection is not sufficient to authorize
+automatic retraining.
+
+Feature drift indicates a change in observed input distributions.
+It does not independently establish forecast-quality degradation.
+
+## Retraining Evidence
+
+The signal collector combines persisted performance and
+feature-drift evidence with the current lifecycle state.
+
+The policy evaluates whether training is justified and
+permitted by its safety guardrails.
+
+Monitoring evidence does not bypass training-data requirements,
+cooldown, duplicate-decision checks or independent promotion
+criteria.
+
+See [Retraining policy](retraining-policy.md) for the complete
+decision order and configured retraining limits.
 
 ## Monitoring Summary API
 
-The aggregate operational view is exposed at:
+The latest persisted operational state is exposed through:
 
 ```text
 GET /monitoring/summary
 ```
 
-Example command:
+Example local request:
 
 ```bash
-curl \
-  --fail \
-  --silent \
-  --show-error \
+curl --fail --silent --show-error \
   http://localhost:8000/monitoring/summary
 ```
 
-The response contains:
+The response includes:
 
 - generation timestamp;
 - serving readiness;
 - active release ID;
 - latest reload error;
-- latest rolling performance;
-- latest drift evaluation;
+- latest rolling forecast performance;
+- latest feature-drift evaluation;
 - latest persisted retraining state.
 
-Unavailable histories are reported explicitly rather than represented as
-fabricated zero values.
+Unavailable monitoring histories are reported explicitly
+rather than represented by fabricated zero values.
+
+See [Forecasting API](api.md) for endpoint access and
+authentication boundaries.
+
+## Local and Cloud Monitoring
+
+The monitoring implementation separates application-level
+evidence from the infrastructure used to collect and visualize it.
+
+| Component | Local | Google Cloud | AWS |
+|---|---|---|---|
+| Application metrics | Prometheus endpoint | Application endpoint | Application endpoint |
+| Inference storage | Local filesystem | GCS support | S3 support |
+| Monitoring artifacts | Local filesystem | GCS support | S3 support |
+| Monitoring refresh | Local execution or Prefect | External execution required | Fargate lifecycle task |
+| Managed Prometheus and Grafana | Docker Compose services | Not provisioned | Not provisioned |
+| Training-cost dashboard | Streamlit | Not provisioned | Not provisioned |
+
+Local monitoring services are provided through Docker Compose.
+
+The cloud infrastructure does not provision a complete managed
+observability stack.
+
+AWS monitoring refresh and policy evaluation have been verified
+through the cloud lifecycle task.
+
+GCS-backed monitoring persistence is supported by the application
+but has not been verified end to end in the deployed reference
+environment.
+
+Cloud-specific runtime access and verification boundaries are
+documented in:
+
+- [Google Cloud architecture](gcp-architecture.md)
+- [AWS architecture](aws-architecture.md)
+
+## Operational Boundaries
+
+The monitoring implementation provides operational evidence,
+not a complete production monitoring service.
+
+Important limitations include:
+
+- demonstration SLOs and configurable thresholds;
+- dependency on representative delayed ground truth;
+- potentially incomplete evidence after persistence failures;
+- no external Alertmanager receiver enabled by default;
+- estimated rather than measured cloud training costs;
+- no provisioned managed cloud observability stack.
+
+Customer deployments require appropriate retention policies,
+access controls, alert routing and workload-specific calibration.
 
 ## Related Documentation
 
 - [System architecture](architecture.md)
 - [Local development](local-development.md)
+- [Forecasting API](api.md)
 - [Retraining policy](retraining-policy.md)
 - [Serving releases](serving-releases.md)
-- [Operations runbook](operations-runbook.md)
+- [Testing and evaluation](evaluation.md)
+- [Operational reliability](operational-reliability.md)
+- [Google Cloud architecture](gcp-architecture.md)
+- [AWS architecture](aws-architecture.md)

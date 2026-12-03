@@ -2,92 +2,57 @@
 
 ## Purpose
 
-Automated retraining should respond to meaningful evidence without creating an
-uncontrolled training loop.
+Automated retraining should respond to meaningful evidence without
+creating an uncontrolled training loop.
 
-This project separates four concerns:
+The system separates four concerns:
 
 1. refresh monitoring evidence;
 2. collect normalized retraining signals;
 3. decide whether a candidate may be trained;
-4. independently decide whether that candidate may replace the champion.
+4. independently evaluate whether the candidate may replace the champion.
 
-Retraining therefore does not imply promotion, and promotion does not bypass
+Retraining does not imply promotion, and promotion does not bypass
 serving-release validation.
 
 ## Policy Actions
 
-The policy returns exactly one of three actions:
+The policy returns one of three actions:
 
 | Action | Meaning |
 |---|---|
-| `block` | Retraining must not proceed because a hard safety or resource condition failed |
-| `skip` | Retraining is currently unnecessary or temporarily suppressed |
+| `block` | Training is prevented because a safety or resource condition failed |
+| `skip` | Training is currently unnecessary or temporarily suppressed |
 | `train_candidate` | A new challenger may be trained and evaluated |
 
-The result is represented by an immutable `RetrainingDecision` containing:
-
-- the selected action;
-- a stable decision ID;
-- human-readable reasons;
-- trigger types;
-- the complete normalized evidence.
+The immutable `RetrainingDecision` records the selected action,
+a stable decision ID, reasons, trigger types and normalized evidence.
 
 ## Evidence Model
 
-The policy consumes `RetrainingSignals` instead of reading files or external
-systems directly.
+The policy consumes `RetrainingSignals` instead of accessing files
+or external services directly.
 
-Signals include:
+The collected evidence includes:
 
-- dataset version;
-- number of new training rows;
-- configured minimum training rows;
-- validated Ground Truth batch identifiers;
+- dataset version and validated ground-truth batch identifiers;
+- new training-row count and configured data requirements;
 - data-quality result;
-- persistent performance-degradation result;
-- persistent feature-drift result;
-- cooldown status;
-- retraining-budget availability;
+- persistent performance degradation;
+- persistent feature drift;
+- cooldown and retraining-budget availability;
 - scheduled-refresh status;
-- days since the latest completed training;
+- elapsed time since the latest completed training;
 - latest performance and drift window timestamps;
 - detailed evaluation reasons.
 
-Keeping collection separate from policy evaluation makes decisions
-deterministic and directly testable.
+Separating evidence collection from policy evaluation makes
+decisions deterministic and directly testable.
 
-## Stable Decision Identity
-
-Each decision receives an ID derived from the evidence that defines the
-evaluated state:
-
-- dataset version;
-- performance-window end;
-- drift-window end;
-- number of new training rows;
-- performance-degradation status;
-- feature-drift status;
-- batch IDs;
-- scheduled-refresh status.
-
-The normalized values are serialized deterministically and hashed with
-SHA-256. The first 16 hexadecimal characters form an identifier such as:
-
-```text
-retrain-0123456789abcdef
-```
-
-Wall-clock timestamps and free-text reasons are deliberately excluded. The
-same evidence therefore produces the same decision ID.
-
-Before starting training, the retraining service checks whether that decision
-completed previously. A repeated decision returns status `duplicate` instead
-of launching the same lifecycle again.
+See [Monitoring and SLOs](monitoring-and-slos.md) for the monitoring
+metrics and signal thresholds.
 
 ## Decision Order
-
-The checks run in a deliberate order:
 
 ```mermaid
 flowchart TD
@@ -102,135 +67,172 @@ flowchart TD
     G -->|yes| H{Any valid trigger?}
     H -->|no| F
     H -->|yes| I[Train candidate]
+
+    class A infrastructure
+    class B,D,E,G,H pending
+    class C terracotta
+    class F infrastructure
+    class I success
+
+    classDef infrastructure fill:#E8F0ED,stroke:#8BA99E,color:#123B35
+    classDef success fill:#00866E,stroke:#006B58,color:#FFFFFF
+    classDef terracotta fill:#F3E2DC,stroke:#BF735F,color:#633C32
+    classDef pending fill:#FFF2D6,stroke:#C9A04A,color:#70591E
+    linkStyle default stroke:#8BA99E,stroke-width:1.5px
 ```
 
-The concrete precedence is:
+The policy evaluates conditions in the following order:
 
-1. block when Ground Truth data quality fails;
-2. block when the configured retraining budget is unavailable;
+1. block when ground-truth data quality fails;
+2. block when the retraining budget is unavailable;
 3. skip while the cooldown is active;
-4. skip when fewer than the minimum number of new rows are available;
-5. train when a scheduled refresh is due;
-6. train when forecast degradation is persistent;
-7. train when feature drift is persistent;
+4. skip when insufficient new training rows are available;
+5. authorize training when a scheduled refresh is due;
+6. authorize training when forecast degradation is persistent;
+7. authorize training when feature drift is persistent;
 8. otherwise skip.
 
-Multiple trigger types can be attached to the same candidate run.
+Multiple trigger types can be recorded for the same candidate run.
 
 ## Ground-Truth Validation and Deduplication
 
-The signal collector reads files matching:
+The signal collector reads batches matching:
 
 ```text
 data/raw/new_batches/ground_truth_*.csv
 ```
 
-Every batch is validated with the normal training-data validation rules.
+The configured storage abstraction resolves the corresponding local
+or cloud-storage location.
 
-A content-based batch ID is calculated from the raw file bytes:
+Every batch is validated using the normal training-data validation rules.
+
+A content-based batch identifier is derived from the raw file bytes:
 
 ```text
 gt-<first-20-characters-of-sha256>
 ```
 
-Previously processed batch IDs are stored in the retraining state. Rows count
-as new training data only when their batch ID was not recorded by a previous
-successful retraining lifecycle.
+Previously processed batch identifiers are stored in the retraining state.
 
-The dataset version is derived from the sorted set of available batch IDs.
-Renaming a file without changing its contents therefore does not create a new
-training batch.
+Rows count as new training data only when their batch was not recorded
+by a previous successful retraining lifecycle.
 
-If any batch fails validation, data quality is marked invalid and the policy
-returns `block`.
+The dataset version is derived from the sorted set of available
+batch identifiers.
 
-## Minimum and Maximum Training Data
+Renaming an unchanged file therefore does not create a new training batch.
 
-The development policy requires at least:
+If any batch fails validation, the policy blocks retraining.
 
-```text
-500 new validated rows
-```
+## Stable Decision Identity
 
-Insufficient data returns `skip`, even when drift or degraded performance is
-present. This prevents small Ground Truth batches from launching unstable
-training runs.
+Each retraining decision receives an identifier derived from:
 
-The configured upper safety limit is:
+- dataset version;
+- performance and drift window timestamps;
+- new training-row count;
+- performance-degradation and feature-drift status;
+- ground-truth batch identifiers;
+- scheduled-refresh status.
 
-```text
-1,000,000 new rows
-```
+The normalized values are serialized deterministically and hashed
+using SHA-256.
 
-This limit acts as a simple local retraining-budget guard. Larger unexpected
-batches must be reviewed instead of automatically consuming unbounded
-resources.
-
-## Cooldown
-
-After a successful candidate-training lifecycle, the retraining timestamp is
-persisted. The development configuration applies a cooldown of:
+The first 16 hexadecimal characters form an identifier such as:
 
 ```text
-168 hours
+retrain-0123456789abcdef
 ```
 
-Any otherwise valid trigger encountered during this period returns `skip`.
+Wall-clock timestamps and free-text reasons are excluded.
 
-Cooldown is based on the latest completed candidate training, including a
-candidate that was evaluated but not promoted. This prevents repeated
-expensive training merely because the champion remained unchanged.
+The same defining evidence therefore produces the same decision ID.
 
-## Scheduled Refresh
+Before starting training, the service checks whether the decision
+was already completed successfully.
 
-A scheduled refresh becomes due when the elapsed time since the latest
-completed training reaches:
+A repeated completed decision returns `duplicate` rather than
+launching the same training lifecycle again.
 
-```text
-168 hours
-```
+## Retraining Guardrails
 
-The collector first checks the persisted retraining state. During initial
-bootstrap, it can fall back to the creation time of the active serving
-release.
+The development configuration uses the following limits:
 
-A missing, invalid or future-dated timestamp does not force retraining.
+| Guardrail | Configured value |
+|---|---:|
+| Minimum new training rows | 500 |
+| Maximum new training rows | 1,000,000 |
+| Cooldown | 168 hours |
+| Scheduled refresh interval | 168 hours |
 
-Scheduled refresh is a valid trigger only after:
+### Training Data Limits
 
-- data quality succeeds;
-- budget is available;
-- cooldown is inactive;
-- sufficient new training rows exist.
+Insufficient new data returns `skip`, even when performance
+degradation or feature drift is present.
+
+Exceeding the configured maximum training volume returns `block`.
+
+The upper limit acts as a row-count-based resource guard rather
+than a monetary spending limit.
+
+### Cooldown
+
+The cooldown starts after a successfully completed candidate-training
+lifecycle.
+
+It applies even when the candidate was evaluated but not promoted.
+
+This prevents repeated expensive training solely because the active
+champion remained unchanged.
+
+### Scheduled Refresh
+
+A scheduled refresh becomes due when the configured interval since
+the latest completed training has elapsed.
+
+During bootstrap, the signal collector can fall back to the creation
+time of the active serving release.
+
+Missing, invalid or future-dated timestamps do not force retraining.
+
+Scheduled refresh remains subject to data-quality, budget, cooldown
+and minimum-data requirements.
 
 ## Persisted Retraining State
 
-Successful candidate training writes:
+Successful candidate training persists lifecycle state in:
 
 ```text
 data/monitoring/retraining_state.json
 ```
 
-The state contains:
+The state records:
 
-- schema version;
-- last decision ID;
+- schema version and last decision ID;
 - latest retraining timestamp;
-- selected action;
-- trigger types and reasons;
-- dataset version;
-- evaluated monitoring-window timestamps;
+- selected action, trigger types and reasons;
+- dataset version and monitoring-window timestamps;
 - candidate MLflow run ID;
 - promotion result;
-- processed Ground Truth batch IDs.
+- processed ground-truth batch identifiers.
 
-State is written only after the training lifecycle completes successfully.
-Blocked, skipped, duplicate or failed runs do not incorrectly mark batches as
-processed.
+State is written after successful completion of the training lifecycle.
+
+Blocked, skipped, duplicate or failed runs do not incorrectly mark
+batches as successfully processed.
+
+For the AWS lifecycle, successful completion also includes the
+required serving-refresh hook when applicable.
 
 ## Automated Execution
 
-The Prefect deployment is configured in `prefect.yaml` as:
+The same retraining policy is used across local execution,
+Prefect orchestration and the AWS lifecycle.
+
+### Prefect Deployment
+
+The declarative deployment is defined in `prefect.yaml`.
 
 | Setting | Value |
 |---|---|
@@ -240,99 +242,111 @@ The Prefect deployment is configured in `prefect.yaml` as:
 | Work pool | `local-process-pool` |
 | Work queue | `default` |
 
-The deployment evaluates the policy daily at 03:00 local time. This does not
-mean a model is trained every day. Most evaluations are expected to return
-`skip`.
+The deployment evaluates the policy daily at 03:00 local time.
 
-Each cycle performs:
+A scheduled invocation does not imply that a model will be trained.
 
-1. rebuild monitoring evidence;
-2. collect normalized signals;
-3. evaluate the retraining policy;
-4. return immediately for `block` or `skip`;
-5. reject an already processed decision as `duplicate`;
-6. build the normal Rossmann training pipeline;
-7. run the tracked Prefect model lifecycle;
-8. persist the candidate run and promotion result.
+Each cycle refreshes monitoring evidence, collects normalized signals,
+evaluates the policy and checks for duplicate decisions before
+starting an authorized training lifecycle.
 
-Possible service-level statuses are:
+![Completed Prefect model lifecycle runs](images/prefect-lifecycle-runs.png)
 
-- `blocked`;
-- `skipped`;
-- `duplicate`;
-- `retrained`.
+### AWS Execution
 
-<p align="center">
-  <img
-    src="images/prefect-lifecycle-runs.png"
-    alt="Completed Prefect runs for the training model lifecycle"
-    width="900"
-  >
-</p>
+The AWS lifecycle exposes the `auto-retrain` operation through
+[`lifecycle-aws.yml`](../.github/workflows/lifecycle-aws.yml).
 
-<p align="center">
-  <em>
-    Prefect records repeated policy-controlled lifecycle executions with
-    explicit run status, parameters and execution duration.
-  </em>
-</p>
+The provided schedule is opt-in and evaluates the development
+environment daily at 05:00 UTC when enabled.
 
-## Retraining and Promotion Are Independent
+The Fargate task reuses the shared monitoring, retraining and
+promotion services with S3-backed application storage.
 
-`train_candidate` authorizes model training, not champion replacement.
+Manual monitoring refresh and cooldown behavior have been verified
+on AWS. Daily scheduled cloud execution has not yet been verified.
 
-Every candidate proceeds through the normal MLflow tracking and promotion
-policy. Promotion requires:
+See [AWS architecture](aws-architecture.md) for infrastructure
+and execution details.
 
-- at least 1,000 validation rows;
-- at least 100 rows in each required segment;
-- at least 0.5% relative RMSE improvement;
-- no required segment with more than 2% RMSE regression;
-- no increase in absolute bias greater than 100;
-- successful serving-release construction and validation.
+### Lifecycle Status
 
-The required evaluation segments are:
+| Status | Meaning |
+|---|---|
+| `blocked` | A safety or resource condition prevents training |
+| `skipped` | No eligible training decision |
+| `duplicate` | The same decision was already completed |
+| `retrained` | Candidate-training lifecycle completed |
 
-- promotion rows;
-- non-promotion rows.
+A `retrained` status does not imply successful champion promotion.
 
-A rejected challenger remains recorded in MLflow but does not modify the
-active serving-release pointer.
+## Independent Promotion Policy
 
-<p align="center">
-  <img
-    src="images/mlflow-model-registry.png"
-    alt="MLflow Model Registry showing the promoted simulation champion and prior model versions"
-    width="900"
-  >
-</p>
+`train_candidate` authorizes candidate training, not champion replacement.
 
-<p align="center">
-  <em>
-    MLflow retains the complete candidate history while the champion alias
-    identifies the model version approved for serving.
-  </em>
-</p>
+When an existing champion is available, both models are evaluated
+on the same validation dataset.
 
-## Design Limitations
+The development promotion configuration uses the following guardrails:
 
-The current budget guard uses a configured row-count ceiling rather than a
-cloud billing or quota API.
+| Guardrail | Requirement |
+|---|---:|
+| Minimum validation rows | 1,000 |
+| Minimum rows per required segment | 100 |
+| Minimum relative RMSE improvement | 0.5% |
+| Maximum RMSE regression per required segment | 2% |
+| Maximum increase in absolute bias | 100 |
 
-Scheduled refresh still requires enough new Ground Truth. It is not a forced
-blind retraining mechanism.
+The required evaluation segments are promotion and non-promotion rows.
 
-Thresholds are project configuration, not universally valid forecasting
-standards. They must be recalibrated for different datasets, business costs
-and traffic patterns.
+An approved candidate must additionally produce a complete validated
+serving release before serving activation.
 
-Automated retraining relies on delayed labels. Without representative Ground
-Truth, performance-based decisions cannot be evaluated reliably.
+Candidates that do not satisfy the promotion requirements remain
+recorded in MLflow without replacing the active serving release.
+
+![MLflow registry with champion and candidate model versions](images/mlflow-model-registry.png)
+
+The registry retains candidate history and model lineage.
+
+The champion alias identifies the approved model version, while
+the active serving release identifies the complete inference bundle.
+
+See [Serving releases](serving-releases.md) for release publication
+and activation behavior.
+
+See [Testing and evaluation](evaluation.md) for the controlled
+lifecycle experiment and observed promotion outcomes.
+
+## Operational Boundaries
+
+The retraining and promotion thresholds are reference configuration
+values rather than universally applicable forecasting standards.
+
+The policy depends on sufficient representative ground truth and
+reliable monitoring evidence.
+
+Missing labels cannot establish forecast-quality degradation.
+
+The row-count budget does not enforce actual cloud spending limits.
+
+Scheduled execution does not bypass the retraining guardrails.
+
+Automatic live serving refresh following a quality-driven promotion
+requires separate cloud verification.
+
+Customer-specific implementations require calibrated thresholds,
+appropriate validation datasets and operational resource limits.
+
+See [Operational reliability](operational-reliability.md) for
+failure isolation, recovery behavior and lifecycle safeguards.
 
 ## Related Documentation
 
 - [System architecture](architecture.md)
 - [Local development](local-development.md)
-- [Monitoring, SLOs and alerting](monitoring-and-slos.md)
+- [Monitoring and SLOs](monitoring-and-slos.md)
 - [Serving releases](serving-releases.md)
-- [Operations runbook](operations-runbook.md)
+- [Testing and evaluation](evaluation.md)
+- [Operational reliability](operational-reliability.md)
+- [AWS architecture](aws-architecture.md)

@@ -6,44 +6,31 @@ Rossmann lifecycle simulation.
 The large Rossmann source datasets, generated results and simulation runtime
 are not stored in Git.
 
-## Reference scenario
+## Reference Scenario
 
-The scenario introduces gradual promotional drift:
+The reference comparison evaluates a static champion against a managed
+model lifecycle under controlled promotional concept drift.
 
-- drift starts on simulation day 20;
-- drift increases over 14 days;
-- non-promotional sales remain unchanged;
-- promotional sales are reduced by up to 25 percent.
+Both scenarios cover 95 simulation days and restore the same initial
+baseline.
 
-Two otherwise matching lifecycles are compared:
+See [Testing and evaluation](../../docs/evaluation.md) for the complete
+experimental methodology, promotion outcomes, segment-level results
+and AWS reproduction.
 
-1. the initial champion remains active without retraining;
-2. monitoring signals may trigger challenger training and controlled
-   promotion.
+## Reference Files
 
-Retraining and promotion are separate events. Three challengers are trained
-on simulation days 30, 38 and 68. The first two are not promoted.
-The third passes the configured promotion checks and replaces the active
-champion on day 68.
+| File | Content |
+|---|---|
+| `without_retraining.csv` | Static champion lifecycle |
+| `with_retraining.csv` | Managed lifecycle with automated retraining |
+| `segment_metrics.csv` | Final-window comparison by promotion segment |
 
-## Reference files
+The reference results cover 95 simulation days, with a final evaluation
+window containing 6,710 open-store observations from July 25–31, 2015.
 
-- `without_retraining.csv`: lifecycle under gradual promotional drift without
-  executing retraining;
-- `with_retraining.csv`: the same lifecycle with automated retraining enabled;
-- `segment_metrics.csv`: final comparison for all open stores, promotional
-  stores and non-promotional stores.
-
-The checked-in results cover 95 simulation days. Both variants are evaluated
-on the same 6,710 open-store observations from July 25–31, 2015.
-
-In this final seven-day window, overall RMSE decreases from `930.79` to
-`850.07`, an improvement of `8.67%`. Promotional-store RMSE decreases from
-`965.08` to `873.67` (`9.47%`), while non-promotional-store RMSE decreases
-from `741.92` to `724.53` (`2.34%`).
-
-These improvements describe this controlled scenario and final evaluation
-window, rather than an average improvement over all 95 simulation days.
+The managed lifecycle reduced final-window RMSE by 8.67% compared
+with the static champion.
 
 ## Prerequisites
 
