@@ -591,3 +591,15 @@ Important boundaries include:
 |---|---|
 | [MLOps Project Template](https://github.com/SL14-SL/mlops-project-template) | Reusable project generation for forecasting and classification systems |
 | [Classification & Decisioning MLOps Blueprint](https://github.com/SL14-SL/mlops-churn-prediction) | Classification, business decision policies, model monitoring and controlled retraining |
+
+## Usage
+
+This repository is provided for portfolio, demonstration
+and evaluation purposes.
+
+Local execution for technical evaluation is permitted.
+
+Commercial use, redistribution and incorporation into
+third-party products require prior written permission,
+except where otherwise permitted by applicable law
+or existing license rights.
