@@ -17,7 +17,7 @@ dependencies = [
     "pandas==2.3.3",
     "pandera==0.36.0",
     "pillow>=13,<14",
-    "plotly==6.3.0",
+    "plotly==7.2.0",
     "prefect>=3,<4",
     "prometheus-client==0.26.0",
     "pyarrow==25.0.1",
