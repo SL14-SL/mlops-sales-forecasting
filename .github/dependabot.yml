@@ -4,8 +4,7 @@ updates:
   - package-ecosystem: uv
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: "06:00"
       timezone: Europe/Berlin
     open-pull-requests-limit: 5
@@ -53,8 +52,7 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: "06:15"
       timezone: Europe/Berlin
     open-pull-requests-limit: 5
@@ -66,8 +64,7 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: "06:30"
       timezone: Europe/Berlin
     open-pull-requests-limit: 5
@@ -80,8 +77,7 @@ updates:
   - package-ecosystem: terraform
     directory: /infrastructure/terraform
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: "06:45"
       timezone: Europe/Berlin
     open-pull-requests-limit: 5
@@ -89,8 +85,7 @@ updates:
   - package-ecosystem: terraform
     directory: /infrastructure/terraform-bootstrap
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: "07:00"
       timezone: Europe/Berlin
     open-pull-requests-limit: 5
