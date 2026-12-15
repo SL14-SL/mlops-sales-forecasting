@@ -98,7 +98,7 @@ services:
       - --port
       - "4200"
     ports:
-      - "${PREFECT_PORT:-4200}:4200"
+      - "127.0.0.1:${PREFECT_PORT:-4200}:4200"
     healthcheck:
       test:
         - CMD

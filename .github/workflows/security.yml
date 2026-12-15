@@ -36,12 +36,62 @@ jobs:
       - name: Synchronize dependencies
         run: uv sync --locked --extra aws --extra mlflow-server
       
-      # Remove PYSEC-2026-3865 when a patched MLflow release is available.
+      # Temporary security exception for orjson 3.12.0.
+      # Required transitively by Prefect 3.8.8.
+      # No patched release identified as of 2026-12-15.
+      # Prefect uses orjson internally for serialization and communication.
+      # Review before exposing affected services to untrusted clients.
+      # Remove earlier if a patched release becomes available.
+      # Automatically expires on 2027-01-05 (UTC).
       - name: Audit Python dependencies
+        shell: bash
         run: |
+          set -euo pipefail
+
+          expiry_date="2027-01-05"
+          current_date="$(date -u +%F)"
+          uv_args=(--locked --extra aws --extra mlflow-server)
+
+          orjson_version="$(uv run "${uv_args[@]}" python -c \
+            'from importlib.metadata import version; print(version("orjson"))')"
+
+          audit_args=()
+
+          if [[ "$current_date" < "$expiry_date" && "$orjson_version" == "3.12.0" ]]; then
+            audit_args+=(
+              --ignore-vuln PYSEC-2026-4403
+              --ignore-vuln PYSEC-2026-4404
+              --ignore-vuln PYSEC-2026-4405
+              --ignore-vuln PYSEC-2026-4406
+            )
+
+            echo "::warning::Temporary orjson security exception active until ${expiry_date} UTC."
+
+            {
+              echo "### Temporary security exception"
+              echo ""
+              echo "- **Dependency:** orjson ${orjson_version}"
+              echo "- **Required by:** Prefect 3.8.8"
+              echo "- **Reason:** No patched release identified during review."
+              echo "- **Scope:** Transitive runtime dependency."
+              echo "- **Expires:** ${expiry_date} UTC"
+              echo "- **Review date:** 2026-12-15"
+              echo ""
+              echo "Temporarily accepted advisories:"
+              echo ""
+              echo "- PYSEC-2026-4403"
+              echo "- PYSEC-2026-4404"
+              echo "- PYSEC-2026-4405"
+              echo "- PYSEC-2026-4406"
+              echo ""
+              echo "All other pip-audit findings remain blocking."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Running full dependency audit without exceptions."
+          fi
+
           for attempt in 1 2 3; do
-            if uv run --locked --extra aws --extra mlflow-server pip-audit \
-              --ignore-vuln PYSEC-2026-3865; then
+            if uv run "${uv_args[@]}" pip-audit "${audit_args[@]}"; then
               exit 0
             fi
 
@@ -55,6 +105,7 @@ jobs:
 
   repository-scan:
     env:
+      TF_VAR_api_serving_enabled: 'true'
       TF_VAR_mlflow_managed_enabled: 'true'
       TF_VAR_aws_account_id: '000000000000'
       TF_VAR_api_image_digest: 'sha256:0000000000000000000000000000000000000000000000000000000000000000'
@@ -127,6 +178,34 @@ jobs:
           --file Dockerfile.training
           --tag "mlops-training-security-scan:${{ github.sha }}"
           .
+
+      - name: Verify non-root training image permissions
+        run: |
+          docker run --rm \
+            --network none \
+            --entrypoint python \
+            "mlops-training-security-scan:${{ github.sha }}" \
+            -c '
+          import os
+          from pathlib import Path
+
+          assert os.getuid() == 10001
+          assert os.getgid() == 10001
+
+          for directory in [
+              "/opt/ml/work",
+              "/opt/ml/model",
+              "/opt/ml/output/data",
+              "/tmp",
+          ]:
+              path = Path(directory) / "write_test.txt"
+              path.write_text("test")
+              assert path.read_text() == "test"
+              path.unlink()
+              print(f"PASS: {directory}")
+
+          print("All permission checks passed.")
+          '
 
       - name: Verify training entry points as the Fargate user
         run: |
