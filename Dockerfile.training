@@ -48,9 +48,14 @@ COPY --from=builder /app/.venv /app/.venv
 COPY pyproject.toml ./
 COPY configs ./configs
 
+# Prepare writable training directories for non-root execution.
 RUN mkdir -p \
     /opt/ml/work \
     /opt/ml/model \
-    /opt/ml/output/data
+    /opt/ml/output/data \
+    && chown -R 10001:10001 /opt/ml
+
+# Match the non-root runtime identity used by AWS Fargate.
+USER 10001:10001
 
 ENTRYPOINT ["python", "-m", "mlops_sales_forecasting.aws.train"]
