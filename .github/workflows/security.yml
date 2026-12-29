@@ -84,10 +84,35 @@ jobs:
               echo "- PYSEC-2026-4405"
               echo "- PYSEC-2026-4406"
               echo ""
-              echo "All other pip-audit findings remain blocking."
             } >> "$GITHUB_STEP_SUMMARY"
           else
             echo "Running full dependency audit without exceptions."
+          fi
+
+          # Temporary exception for Pillow 13.0.0 (CVE-2026-137940).
+          # No patched release identified on 2026-12-29.
+          # No image uploads or direct ImageMath calls identified.
+          # Reassess if external image processing is introduced.
+          # Remove as soon as a patched release is available.
+          pillow_expiry_date="2027-01-05"
+          pillow_version="$(uv run --no-sync python -c \
+            'from importlib.metadata import version; print(version("pillow"))')"
+
+          if [[ "$current_date" < "$pillow_expiry_date" && "$pillow_version" == "13.0.0" ]]; then
+            audit_args+=(--ignore-vuln CVE-2026-137940)
+
+            echo "::warning::Temporary Pillow exception expires ${pillow_expiry_date} UTC."
+
+            {
+              echo "### Temporary Pillow security exception"
+              echo ""
+              echo "- **Dependency:** Pillow ${pillow_version}"
+              echo "- **Advisory:** CVE-2026-137940"
+              echo "- **Reason:** No patched release identified."
+              echo "- **Assessment:** No image uploads or direct ImageMath calls identified."
+              echo "- **Review date:** 2026-12-29"
+              echo "- **Expires:** ${pillow_expiry_date} UTC"
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
 
           for attempt in 1 2 3; do
